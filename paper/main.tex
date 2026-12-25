@@ -1,0 +1,736 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usetikzlibrary{arrows.meta,positioning}
+\usepgfplotslibrary{fillbetween}
+\usepackage[colorlinks=true,allcolors=blue!55!black]{hyperref}
+\graphicspath{{figures/}}
+
+% Series colours, checked for colour-vision deficiency on white.
+\definecolor{cH}{HTML}{257DE0}
+\definecolor{cC}{HTML}{E8720C}
+\definecolor{cA}{HTML}{0E9F7A}
+\definecolor{cP}{HTML}{C93A3A}
+\definecolor{cGrid}{HTML}{E3E3E3}
+\definecolor{cInk}{HTML}{555555}
+\pgfplotsset{paper/.style={
+  axis lines=left, axis line style={cInk}, tick style={cInk}, tick align=outside,
+  ticklabel style={font=\footnotesize,cInk}, label style={font=\footnotesize},
+  title style={font=\small}, grid=major, grid style={cGrid,very thin},
+  legend style={draw=none,fill=none,font=\footnotesize}, legend cell align=left,
+  every axis plot/.append style={line width=1pt}}}
+
+\newcommand{\sprite}[2][0.9cm]{\raisebox{-0.35\height}{\includegraphics[width=#1]{#2}}}
+\newcommand{\kr}{\textsc{Kura Reef}}
+\newcommand{\pos}{^{+}}
+% \input cannot be followed by \bottomrule inside a tabular; the primitive can.
+\makeatletter\newcommand{\rows}[1]{\@@input #1.tex }\makeatother
+
+\title{\kr: a pixel-art aquarium coupling Kuramoto oscillators\\ to a spatial predator--prey ecosystem}
+% TODO before submission: arXiv asks for the authors' real names and affiliations.
+\author{Nauja\\ \small\url{https://github.com/Nauja/kurareef}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We describe \kr, a browser simulation in which every fish is at once a phase oscillator, a swimmer and a consumer in a small food web. Phases follow a Kuramoto model with a non-reciprocal species matrix. Each completed cycle gives the fish a swimming kick and emits an expanding pulse wave that other fish can sense, ride or flee. Energy flows from light through branching algae and plankton to three herbivores and one predator, and back through dissolved nutrients. We give the complete equations, a description of every species, and a short analysis: a locking distance for isolated pairs, a resonance condition for pulse waves, a critical light level and a sigmoidal predation response. We then test the model with 611 runs of 25 simulated minutes. The default tank sustains irregular predator--prey cycles of about $108$\,s, with predators lagging prey by $28$\,s, close to a quarter of a cycle. Ablations separate what matters from what does not. Density-dependent hunting keeps the three herbivores together, and predator arrivals are essential: without them predators vanish within three minutes in all 20 runs. Phase coupling strongly controls synchrony but leaves mean populations and cycle frequency almost unchanged, and the pulse waves, although the most visible element, contribute nothing measurable to synchrony. The influence between rhythm and ecology therefore runs mostly one way, from ecology to rhythm. We compare the system with flocking, particle, cellular, swarmalator, individual-based and sonic ecosystem models.
+\end{abstract}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{tank}
+\caption{The tank at $t=549$\,s of the run with seed 1001, drawn by the application's renderer. Rings are pulse waves, coloured by their source. Bars above fish mark a high (green) or low (red) energy. The world is $240\times135$ pixels.}
+\label{fig:tank}
+\end{figure}
+
+\section{Introduction}
+
+Synchronisation and predator--prey cycles are two classic forms of collective oscillation. In the first, many units with their own rhythm adjust to each other, as in Winfree's and Kuramoto's models \cite{winfree1967,kuramoto1975,kuramoto1984} or in the flashing of fireflies \cite{buck1988}. In the second, no individual oscillates, but the populations do \cite{lotka1920,volterra1926}. The two are usually studied apart. When they meet, it is mostly because a whole population cycle is treated as one oscillator, as in the phase synchronisation of ecological patches \cite{blasius1999}.
+
+\kr{} puts both in the same animals. A fish carries a phase that sets the rhythm of its swimming, and an energy that decides whether it divides or dies. The project began as an interactive artwork: a pixel-art tank that runs in a web page and plays chiptune notes when fish pulse. This paper documents it as a model. Our aims are:
+\begin{enumerate}
+\item to state the full model, so that it can be reimplemented without reading the code (Sections~\ref{sec:model} and~\ref{sec:species});
+\item to derive what can be derived from it by hand (Section~\ref{sec:analysis});
+\item to measure what the simulation does, and which of its mechanisms are responsible (Section~\ref{sec:results});
+\item to place it among existing simulations (Section~\ref{sec:related}).
+\end{enumerate}
+
+The model is a designed system. Its parameters were tuned by hand to keep a small tank lively and readable, and none was fitted to field data. The species names are labels for roles. We make no claim about real reefs.
+
+\section{Related work and comparison}
+\label{sec:related}
+
+\paragraph{Oscillators.} The Kuramoto model and its variants are reviewed in \cite{strogatz2000,acebron2005}. Three extensions matter here. Hong and Strogatz mixed ``conformists'' with positive coupling and ``contrarians'' with negative coupling \cite{hong2011}. Fruchart et al.\ showed that non-reciprocal coupling, where $i$ does not affect $j$ as $j$ affects $i$, creates phases with no equilibrium counterpart \cite{fruchart2021}. Coupling through signals of finite speed produces travelling patterns in oscillator arrays \cite{jeong2002}. Pulse-coupled oscillators \cite{mirollo1990} interact only when they fire, much as our fish emit a wave once per cycle.
+
+\paragraph{Swarmalators.} Swarmalators are oscillators whose phases and positions influence each other \cite{okeeffe2017}. They are the closest theoretical relatives of our fish. The recent review by Sar et al.\ includes ``predator-swarmalator'' models \cite{sar2026}, building on work with one contrarian \cite{sar2024}. There, the predators push or chase the group, but the numbers of predators and prey are fixed: nobody eats, starves or reproduces.
+
+\paragraph{Collective motion.} Boids \cite{reynolds1987}, the Vicsek model \cite{vicsek1995} and zonal models \cite{couzin2002} obtain flocks and schools from local rules on heading and distance. Chen and Kolokolnikov \cite{chen2014} study a predator chasing a swarm. Agents have no internal clock and populations are constant.
+
+\paragraph{Life-like particles and automata.} The Game of Life \cite{gardner1970} and its continuous relative Lenia \cite{chan2019} produce life-like patterns from a field. Particle Lenia moves particles down an energy landscape \cite{mordvintsev2022}. Clusters \cite{ventrella2016}, Particle Life \cite{mohr} and the primordial particle system \cite{schmickl2016} use simple motion laws between particles; in the first two, attraction between kinds may be asymmetric. We share that asymmetry, but apply it to phases as well as to forces, and add metabolism.
+
+\paragraph{Individual-based ecosystems.} Wa-Tor \cite{dewdney1984} and NetLogo's Wolf Sheep Predation \cite{wilensky1997,wilensky2006} are the standard agent-based predator--prey models. The three-level version of the latter, with grass, is described by its author as generally stable, against ``ultimately unstable'' without grass. EcoSim evolves agents whose behaviour is a fuzzy cognitive map \cite{gras2009}. Avida evolves self-replicating programs \cite{ofria2004}, and Sims evolved bodies with their controllers \cite{sims1994}. These systems have, or can have, evolution far beyond ours, which is limited to one drifting tempo gene.
+
+\paragraph{Virtual aquaria.} The artificial fishes of Tu and Terzopoulos \cite{tu1994} model muscles, hydrodynamics, perception and behaviour, including predators and prey. They are far more realistic as animals; \kr{} is simpler per fish and concentrates on the energy cycle and the shared rhythm.
+
+\paragraph{Sonic ecosystems.} McCormack's \emph{Eden} \cite{mccormack2003} and Filterscape \cite{eldridge2009} generate sound from artificial ecosystems. Lucas et al.\ sonify 3D swarmalators, with one agent steered by the user \cite{lucas2024}. The nearest system we found is Conchordal \cite{takahashi2026}, whose sonic agents have a metabolism, die, and entrain by a Kuramoto-style coupling. Its agents live on a pitch axis and feed on consonance. Ours live in a two-dimensional tank and feed on each other, and sound is an output only.
+
+Table~\ref{tab:compare} summarises the comparison. In the sources we consulted we found no other model that joins oscillator coupling, spatial motion, and births and deaths over several trophic levels. This was a targeted search, not a systematic review.
+
+\begin{table}[t]
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l c c c c c c@{}}
+\toprule
+System & Space & Internal & Asymmetric & Births \& & Trophic & Sound \\
+ & & phase & interaction & deaths & levels & \\
+\midrule
+Kuramoto \cite{kuramoto1975,acebron2005} & -- & yes & variants & -- & -- & -- \\
+Swarmalators \cite{okeeffe2017,sar2026} & continuous & yes & variants & -- & -- & \cite{lucas2024} \\
+Boids, Vicsek \cite{reynolds1987,vicsek1995} & continuous & -- & -- & -- & -- & -- \\
+Clusters, Particle Life \cite{ventrella2016,mohr} & continuous & -- & yes & -- & -- & -- \\
+Game of Life \cite{gardner1970} & grid & -- & -- & cells & -- & -- \\
+Lenia \cite{chan2019} & field & -- & -- & patterns & -- & -- \\
+Lotka--Volterra \cite{lotka1920,volterra1926} & -- & -- & yes & densities & 2 & -- \\
+Wa-Tor \cite{dewdney1984} & grid & -- & yes & yes & 2 & -- \\
+Wolf--Sheep--Grass \cite{wilensky1997} & continuous & -- & yes & yes & 3 & -- \\
+EcoSim \cite{gras2009} & grid & -- & yes & yes & 3 & -- \\
+Artificial fishes \cite{tu1994} & 3D & -- & yes & -- & 2 & -- \\
+Conchordal \cite{takahashi2026} & pitch axis & yes & -- & respawn & 1 & yes \\
+\textbf{\kr} & continuous & yes & yes & yes & 3 & yes \\
+\bottomrule
+\end{tabular}
+\caption{Features of \kr{} and of the systems it borrows from. A dash means the feature is absent from the standard form of the model. Trophic levels count resources, such as grass or algae, as a level.}
+\label{tab:compare}
+\end{table}
+
+\section{The model}
+\label{sec:model}
+
+We follow the spirit of the ODD protocol for individual-based models \cite{grimm2006,grimm2010}: entities and scales first, then processes in the order in which they run. Symbols and values are collected in Appendix~\ref{app:params}.
+
+\subsection{Entities, scales and schedule}
+
+The tank is a rectangle of $240\times135$ pixels (px), with $y$ pointing down. Fish stay within $x\in[10,230]$, $y\in[14,115]$. Time is in seconds and energy in arbitrary units, where a newborn holds about $0.45$. Table~\ref{tab:entities} lists the entities.
+
+A fish $i$ of species $s_i\in\{0,1,2,3\}$ has position $\mathbf{x}_i$, velocity $\mathbf{v}_i$, phase $\theta_i\in[0,2\pi)$, energy $E_i$, a tempo factor $\xi_i$ and several timers. A pulse wave $w$ has a fixed centre $\mathbf{c}_w$, a radius $r_w$, a speed $c_w$, a wavelength $\lambda_w$, an amplitude $A_w$, a maximum radius $r^{\max}_w$ and a source kind.
+
+The application advances the model at a fixed step $\Delta t=1/60$\,s with semi-implicit Euler integration. One step updates, in order: pulse waves, nutrients, algae growth, food pellets, bottom dwellers, jellyfish, plankton, clams, fish, and finally the sway of the algae. Fish are updated one after the other, so a fish sees the new state of those before it in the list. The user controls four parameters: tempo ($\tau$, 1 at 100\,BPM), coupling ($\kappa$, default $1.25$), light ($L$, default $0.68$) and current ($C$, default $8.4$\,px/s).
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Entity & Number & Main state & Role \\
+\midrule
+Herbivorous fish (3 species) & $0$--$28$ & $\mathbf{x},\mathbf{v},\theta,E,\xi$ & grazers \\
+Reef Barracuda & $0$--$7$ & $\mathbf{x},\mathbf{v},\theta,E,\xi$ & predator \\
+Algae nodes on 7 fronds & $\le175$ & position, depth, energy & primary producer \\
+Plankton & $4$--$24$ & position & secondary resource \\
+Nutrients & $28$--$56$ & position, velocity & recycling \\
+Jellyfish & $2$ & $\mathbf{x},\mathbf{v},\theta$ & rhythmic disturbance \\
+Crabs and snails & $2+2$ & $x$, direction & recyclers \\
+Clams & $3$ & opening & listeners \\
+Pulse waves & $\lesssim 45$ & centre, radius, amplitude & signals \\
+\bottomrule
+\end{tabular}
+\caption{Entities of the simulation. Nutrients are held to 56 at the end of each nutrient update.}
+\label{tab:entities}
+\end{table}
+
+\subsection{Phase dynamics}
+
+The phase of fish $i$ obeys
+\begin{equation}
+\dot\theta_i \;=\; \tau\,\omega_{s_i}\,\xi_i\,\eta_i
+\;+\;\frac{\displaystyle\sum_{w} \kappa\,K_{iw}\,A_w\,\epsilon_{iw}\,\sin(\varphi_{iw}-\theta_i)}{\max\!\big(1,\sum_w \epsilon_{iw}\big)}
+\;+\;\frac{\displaystyle\sum_{j\ne i} 0.65\,\kappa\,K_{s_is_j}\,g_{ij}\,\sin(\theta_j-\theta_i)}{\max\!\big(1,\sum_j g_{ij}\big)} .
+\label{eq:phase}
+\end{equation}
+The first term is the natural frequency: $\omega_s$ for the species, multiplied by the individual factor $\xi_i\in[0.88,1.12]$ and by $\eta_i=1.25$ while the fish senses a predator's wave within 44\,px, and $1$ otherwise. The second term is the pull of passing waves and the third the pull of neighbours, with
+\begin{equation}
+g_{ij}=e^{-d_{ij}/24}\quad\text{for } d_{ij}<44\text{ px},\qquad g_{ij}=0 \text{ otherwise.}
+\end{equation}
+
+The denominators play the part of the $1/N$ of the Kuramoto model. When the total weight exceeds 1, a fish responds to the average of its surroundings, so that a crowd does not make the coupling grow without bound. When it is below 1, the sum is kept as it is, so that a single distant neighbour stays weak.
+
+The matrix $K$ is not symmetric. In the default preset,
+\begin{equation}
+K=\begin{pmatrix}
+1.35&0.90&0.65&-2.20\\
+0.85&2.35&0.50&-2.60\\
+0.70&0.65&1.45&-2.00\\
+1.65&1.85&1.55&-1.50
+\end{pmatrix},
+\label{eq:K}
+\end{equation}
+where rows receive and columns act, in the order clownfish, tetra, tang, barracuda. Herbivores are attracted to each other's phase and repelled by the barracuda's, while the barracuda is attracted to the phase of its prey. Predators thus chase in phase as well as in space, and prey flee in both. Barracudas repel each other.
+
+Synchrony is measured with the usual order parameter over the $N$ living fish,
+\begin{equation}
+R\,e^{i\Psi}=\frac1N\sum_{j=1}^{N}e^{i\theta_j}.
+\end{equation}
+$R$ is shown in the application, but for small $N$ it is biased: independent phases already give $R\approx\sqrt{\pi/4N}$ \emph{on average}, about $0.25$ for $N=13$. For measurements we use instead the mean cosine over a set $\mathcal P$ of pairs,
+\begin{equation}
+\Gamma_{\mathcal P}=\big\langle \cos(\theta_i-\theta_j)\big\rangle_{(i,j)\in\mathcal P},
+\label{eq:gamma}
+\end{equation}
+which is $0$ for independent uniform phases at any $N$, and $1$ for perfect lock. Over all pairs, $\Gamma=(NR^2-1)/(N-1)$.
+
+\subsection{Pulse waves}
+
+When $\theta_i$ passes $2\pi$ the fish emits a wave at its position. Every wave expands and fades,
+\begin{equation}
+\dot r_w=c_w,\qquad \alpha_w=1-\frac{r_w}{r_w^{\max}},
+\end{equation}
+and is removed when $\alpha_w\le0.03$. At distance $d$ from the centre, a fish senses the envelope and local phase
+\begin{equation}
+\epsilon_{iw}=\alpha_w\exp\!\left[-\frac{(d-r_w)^2}{2b_w^2}\right],\qquad
+\varphi_{iw}=\varphi_{w}-\frac{2\pi}{\lambda_w}(d-r_w),\qquad b_w=\max(4.5,\,0.75\lambda_w),
+\label{eq:wave}
+\end{equation}
+where $\varphi_w$ is the phase of the source at emission. Waves with $\epsilon<0.03$ or $d>1.15\,r^{\max}_w$ are ignored, as are a fish's own. In \eqref{eq:phase}, $K_{iw}$ is the entry $K_{s_is_w}$ for waves of fish, $-1.85$ for jellyfish, $0.95$ (herbivores) or $-0.35$ (barracudas) for algae and clams, $1.4$ or $0.2$ for food pellets, and $0$ for crabs and snails.
+
+\subsection{Motion}
+
+Fish swim by bursts. Each completed cycle adds an impulse of $18$\,px/s (herbivores) or $24$\,px/s (barracudas) along the current heading, with a small wobble. Between impulses the acceleration is a sum
+\begin{equation}
+\dot{\mathbf v}_i=\mathbf a_{\text{surf}}+\mathbf a_{\text{align}}+\mathbf a_{\text{space}}+\mathbf a_{\text{food}}+\mathbf a_{\text{current}}+\mathbf a_{\text{walls}} .
+\end{equation}
+
+\emph{Surfing.} Waves push fish towards or away from their source,
+\begin{equation}
+\mathbf a_{\text{surf}}=-54\sum_w G_{iw}A_w\epsilon_{iw}\,h_{iw}\big[0.55+0.45\cos(\varphi_{iw}-\theta_i)\big]\,\hat{\mathbf d}_{iw},
+\label{eq:surf}
+\end{equation}
+where $\hat{\mathbf d}_{iw}$ is the unit vector from source to fish. A positive gain $G$ attracts; the gains are in Table~\ref{tab:surf}. The bracket makes a fish respond ten times more to a wave in phase with it than to one in antiphase. The hunger factor is $h=0.7+0.85(1-\min(1,E))$ for herbivores sensing algae or pellets, $h=0.8+0.75(1-\min(1,E))$ for barracudas sensing herbivores, and $1$ otherwise.
+
+\emph{Alignment.} Neighbours with positive coupling match velocities, but only if their phases agree:
+\begin{equation}
+\mathbf a_{\text{align}}=0.85\sum_{j:\,K_{s_is_j}\kappa>0} g_{ij}\,\max\!\big(0,\cos(\theta_j-\theta_i)\big)\,(\mathbf v_j-\mathbf v_i).
+\label{eq:align}
+\end{equation}
+Barracudas do not align with prey, and herbivores stop aligning when threatened. This is the swarmalator ingredient: phase similarity shapes motion.
+
+\emph{Spacing.} Fish closer than $\ell$ repel each other with strength $145(1-d/\ell)$, where $\ell=10$\,px in general and $28$\,px between barracudas. Barracudas are not repelled by prey.
+
+\emph{Current and walls.} With a personal offset $\psi_i$,
+\begin{equation}
+\mathbf a_{\text{current}}=1.1\begin{pmatrix}C\big[0.45+\sin(0.75t+0.07y+\psi_i)\big]-0.12\,v_x\\ (0.4\,C+6)\cos(0.9t+0.06x+\psi_i)\end{pmatrix},
+\end{equation}
+and soft walls push back with $6.5$\,s$^{-2}$ per pixel near the borders. Vertical velocity decays by the factor $0.985^{60\Delta t}$, which is independent of the step size.
+
+\emph{Speed limits.} Speed is capped at the species maximum, plus up to 12\,px/s while surfing, plus a burst of 20 (fleeing herbivores) or 24\,px/s (striking barracudas). Below the cruising speed a fish accelerates horizontally.
+
+\subsection{Energy, division and death}
+
+Energy drains at a basal rate and with the square of speed,
+\begin{equation}
+\dot E_i=-m_i-q_i\,\min\!\left(1.4,\frac{|\mathbf v_i|}{v^{\max}_{s_i}}\right)^{2},
+\label{eq:energy}
+\end{equation}
+with $(m,q)=(0.028,0.012)$ for herbivores and $(0.056,0.024)$ for barracudas. A fish whose energy reaches $E^{\text{split}}=0.96$ (barracuda: $1.02$), at least 9\,s (13\,s) after its last division, splits: parent and child each keep $45\%$ of the energy, and the remaining tenth is lost. The child inherits the tempo factor with a small mutation,
+\begin{equation}
+\xi'=\operatorname{clip}\big(\xi+u,\;0.88,\;1.12\big),\qquad u\sim\mathcal U(-0.04,0.04),
+\end{equation}
+and starts $0.35$ rad ahead of its parent. A fish with $E\le0$ dies and releases three nutrients. Births stop at 28 herbivores and 7 barracudas.
+
+\subsection{Foraging}
+
+A herbivore below satiety ($E<1.1$) is drawn to a target at $\mathbf x^*$ with
+\begin{equation}
+\mathbf a_{\text{food}}=32\left(1-\frac{E}{1.1}\right)\frac{\mathbf x^*-\mathbf x}{|\mathbf x^*-\mathbf x|}
+\end{equation}
+unless it senses a predator's wave, so fear overrides hunger. The target is the nearest algae tip within 80\,px, or a plankton if one is nearer than $a_s/1.6$ times that distance, where $a_s=G_{s,\text{plankton}}/0.38$ is the appetite of the species.
+
+\emph{Grazing.} Within 9\,px of a tip of energy $e$, a rested fish bites during a step with probability $\min\{0.98,\,22\,\gamma_s(0.75+0.45e)\Delta t\}$, gains $0.22+0.08\max(0,e)$, removes the tip, releases one nutrient and rests for $0.8/\gamma_s$ seconds. The grazing rate $\gamma_s$ is $0.95$ for the tang and $0.45$ for the others.
+
+\emph{Plankton.} Within 5\,px, the fish swallows the plankton and gains $0.07\,a_s$.
+
+\subsection{Predation}
+\label{sec:predation}
+
+A barracuda targets its nearest prey. Let $k$ be the number of prey of the \emph{same species as the target} within 60\,px. Its hunting ability is scaled by the focus
+\begin{equation}
+F(k)=\frac{k^2}{k^2+h^2},\qquad h=2.
+\label{eq:focus}
+\end{equation}
+If it is rested and $E<0.9$, it strikes at prey closer than $45\,F$ px with an acceleration of $165$\,px/s$^2$, and catches it within
+\begin{equation}
+\rho=10.6\,F(k)\,\Big[1-0.1\,\min\!\big(1,\tfrac{n_{\text{cover}}}{8}\big)\Big]\ \text{px},
+\end{equation}
+where $n_{\text{cover}}$ counts algae nodes within 10\,px of the prey. A kill brings $0.45+0.2E_{\text{prey}}$, releases four nutrients and starts a digestion of $2.7$\,s.
+
+The focus says that a school, which pulses more, is easier to lock onto than a lone fish. Because $k$ counts only one species, a common species is hunted more efficiently than a rare one. This gives both a sigmoidal (type III) response \cite{holling1959a,holling1959b} and prey switching \cite{murdoch1969}; see Section~\ref{sec:type3}.
+
+\subsection{Algae}
+
+A frond is a tree of nodes rooted in the sand. Node $a$ at depth $\delta_a$ in the tree and height $y_a$ in the water gains
+\begin{equation}
+\dot e_a=0.9\,L\,e^{-1.25\,z_a}\big[0.85+0.25\sin(0.11x_a-0.6t)\big]\Big(1-\frac{n_f}{30}\Big)\pos-\big(0.049+0.0015\,\delta_a\big),
+\label{eq:algae}
+\end{equation}
+where $z_a=(y_a-14)/107$ is the optical depth, as in light-limited growth models \cite{huisman1994}, the bracket is a moving pattern of caustics, $n_f$ is the size of the frond and $(\cdot)\pos$ the positive part. A node reaching $1.05$, below tree depth 13, tries to branch: with probability $0.72$ (first child) or $0.14$ (second) it pays $0.74$ and grows a child $2$\,px higher with energy $0.32$; otherwise its energy falls back to $0.85$. Tips below $-0.35$ wither while the tank has more than 24 nodes. Each nutrient touching a node adds $0.58$.
+
+The logistic factor acts per frond, not per tank. A single tank-wide limit was tried during development and slowly led to flat populations; per frond, an overgrazed site recovers while others are full.
+
+Fronds sway. The displacement of a node relative to its parent is
+\begin{equation}
+\Delta x=\Big(\frac{\delta}{13}\Big)^{1.35}\big[0.28\,B\sin(\Omega f t+\phi-0.36\,\delta)+0.08\,B\sin(1.65\,\Omega t+1.5\phi-0.62\,\delta)+0.24\,D\big],
+\end{equation}
+a wave travelling up the stem, where $\Omega$, $B$ and the lean $D$ increase with the current. Grazing uses these swayed positions.
+
+\subsection{Nutrients and plankton}
+
+Twenty-eight nutrients always drift through the tank and are replaced when absorbed. Those released by grazing, kills and deaths add to them, up to 56, and are used up once. The loop is therefore partly open: the base pool is an external supply.
+
+Plankton live near the surface. With $Z$ plankton and $A$ algae nodes, births and natural deaths are random events with rates
+\begin{equation}
+\beta=2.4\,\frac{A}{175}\Big(1-\frac{Z}{24}\Big),\qquad \mu=0.02\,Z,
+\label{eq:plankton}
+\end{equation}
+within the bounds $4\le Z\le24$. A healthy forest thus feeds a bloom.
+
+\subsection{Arrivals}
+\label{sec:arrivals}
+
+Species can disappear from the tank and return. If fewer than three herbivores remain and there are at least 28 algae nodes, one hatches from the algae, at most every $5.5$\,s, of the currently rarest species. If no barracuda remains and there are at least eight herbivores, one swims in from a side, at most every 8\,s. This is a crude form of immigration, whose effect on persistence is known as the rescue effect \cite{brown1977}.
+
+\section{The inhabitants}
+\label{sec:species}
+
+\begin{figure}[t]
+\centering
+\begin{tabular}{@{}cccc@{}}
+\includegraphics[width=2.2cm]{clownfish0} & \includegraphics[width=1.8cm]{tetra0} & \includegraphics[width=2.4cm]{tang0} & \includegraphics[width=3.6cm]{barracuda0}\\[2pt]
+\includegraphics[width=2.2cm]{clownfish1} & \includegraphics[width=1.8cm]{tetra1} & \includegraphics[width=2.4cm]{tang1} & \includegraphics[width=3.6cm]{barracuda1}\\[2pt]
+\footnotesize Clownfish & \footnotesize Neon Tetra & \footnotesize Royal Tang & \footnotesize Reef Barracuda\\
+\footnotesize $11\times7$ & \footnotesize $9\times5$ & \footnotesize $12\times8$ & \footnotesize $18\times9$
+\end{tabular}
+
+\vspace{12pt}
+\begin{tabular}{@{}cccccccc@{}}
+\includegraphics[width=1.2cm]{jellyfish0} & \includegraphics[width=1.2cm]{jellyfish1} & \includegraphics[width=1.05cm]{crab} & \includegraphics[width=0.75cm]{snail} & \includegraphics[width=1.05cm]{clam0} & \includegraphics[width=1.05cm]{clam1} & \includegraphics[width=0.6cm]{plankton} & \includegraphics[width=0.3cm]{pellet}\\[2pt]
+\multicolumn{2}{c}{\footnotesize Jellyfish: rest, thrust} & \footnotesize Crab & \footnotesize Snail & \multicolumn{2}{c}{\footnotesize Clam: shut, open} & \footnotesize Plankton & \footnotesize Pellet
+\end{tabular}
+
+\vspace{12pt}
+\begin{tabular}{@{}c@{\hspace{1.6cm}}c@{\hspace{1.6cm}}c@{}}
+\includegraphics[scale=0.11]{algae-emerald} & \includegraphics[scale=0.11]{algae-teal} & \includegraphics[scale=0.11]{algae-lime}\\
+\footnotesize Emerald frond & \footnotesize Teal frond & \footnotesize Lime frond
+\end{tabular}
+\caption{The inhabitants, exported from the application with their two animation frames. Within each row all sprites share one scale, except that fronds are grown by the simulation and differ from run to run. Fish are stored as character grids; the other species are drawn procedurally.}
+\label{fig:sprites}
+\end{figure}
+
+Figure~\ref{fig:sprites} shows every species and Figure~\ref{fig:web} who affects whom. Parameters in the text refer to the default preset, \emph{Harmonic Lock}; Table~\ref{tab:presets} lists all three.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[>=Stealth,font=\footnotesize,
+  n/.style={align=center,inner sep=3pt},
+  eat/.style={->,line width=1pt,cA!90!black},
+  hunt/.style={->,line width=1pt,cP},
+  rec/.style={->,line width=0.8pt,dashed,cInk},
+  sig/.style={->,line width=0.8pt,dotted,cH}]
+\node[n] (bar) at (0,5.0) {\includegraphics[width=1.9cm]{barracuda0}\\Reef Barracuda};
+\node[n] (clo) at (-4.0,2.7) {\includegraphics[width=1.16cm]{clownfish0}\\Clownfish};
+\node[n] (tet) at (0,2.7) {\includegraphics[width=0.95cm]{tetra0}\\Neon Tetra};
+\node[n] (tan) at (4.0,2.7) {\includegraphics[width=1.27cm]{tang0}\\Royal Tang};
+\node[n] (alg) at (2.1,0) {\includegraphics[height=0.95cm]{algae-emerald}\\Algae};
+\node[n] (pla) at (-2.1,0) {\includegraphics[width=0.45cm]{plankton}\\Plankton};
+\node[n] (nut) at (6.4,0) {Nutrients};
+\node[n] (cra) at (6.4,-1.7) {\includegraphics[width=0.75cm]{crab}~\includegraphics[width=0.55cm]{snail}\\Crabs, snails};
+\node[n] (jel) at (-6.6,5.0) {\includegraphics[width=0.85cm]{jellyfish0}\\Jellyfish};
+\node[n] (cla) at (-6.6,0) {\includegraphics[width=0.75cm]{clam1}\\Clams};
+\node[n] (sun) at (2.1,-1.7) {Light};
+\draw[hunt] (clo) -- (bar); \draw[hunt] (tet) -- (bar); \draw[hunt] (tan) -- (bar);
+\draw[eat] (alg) -- (clo); \draw[eat] (alg) -- (tet); \draw[eat] (alg) -- (tan);
+\draw[eat] (pla) -- (clo); \draw[eat] (pla) -- (tet); \draw[eat] (pla) -- (tan);
+\draw[eat] (sun) -- (alg);
+\draw[rec] (tan) -- (nut); \draw[rec] (nut) -- (alg); \draw[rec] (cra) -- (nut);
+\draw[rec] (bar) to[bend left=22] (nut);
+\draw[rec] (alg) -- (pla);
+\draw[sig] (jel) -- (clo); \draw[sig] (jel) -- (bar); \draw[sig] (clo) -- (cla);
+\begin{scope}[shift={(-6.9,-1.6)}]
+\draw[eat] (0,0)--(0.7,0) node[right,black]{energy}; \draw[hunt] (2.2,0)--(2.9,0) node[right,black]{predation};
+\draw[rec] (4.8,0)--(5.5,0) node[right,black]{supports}; \draw[sig] (0,-0.45)--(0.7,-0.45) node[right,black]{pulse waves (examples)};
+\end{scope}
+\end{tikzpicture}
+\caption{Interaction web. Arrows follow the flow from resource to consumer. All fish release nutrients when they die, are eaten or graze; one arrow stands for each group. Pulse waves connect nearly everything; only three such links are drawn.}
+\label{fig:web}
+\end{figure}
+
+\subsection{\sprite[1.0cm]{clownfish0}\ Clownfish: the gardener}
+The clownfish pulses at $\omega=4.4$\,rad/s ($0.70$\,Hz) and is the slowest swimmer (15 to 35\,px/s). It is moderately attracted by the algae's waves (gain $1.55$) and strongly repelled by jellyfish and barracudas. It grazes slowly, once every $1.8$\,s at most, and its presence slightly feeds the fronds: any node within 10\,px receives $0.08\times0.45$ energy per second, the largest such gift of the four species. This stands for the way real clownfish fertilise their host. Its appetite for plankton is average ($a_s=0.92$). Its frequency is only $0.5$\,rad/s from the tang's, and these are the two species that can lock to each other (Section~\ref{sec:locking}). Its note is a triangle wave, an octave higher near the surface.
+
+\subsection{\sprite[0.85cm]{tetra0}\ Neon Tetra: the schooler}
+The tetra is the fastest oscillator ($\omega=5.8$\,rad/s, $0.92$\,Hz) and the fastest herbivore (21 to 44\,px/s). It has the strongest self-coupling of the matrix ($2.35$) and the strongest attraction to the waves of other herbivores ($1.35$), so it forms the tightest schools. It is also the most afraid of barracudas (gain $-2.85$). It nearly ignores the waves of the algae ($0.25$) and is the keenest on plankton ($a_s=1.45$), which gives it a niche near the surface. Its note is the highest of the fish, a short square wave.
+
+\subsection{\sprite[1.1cm]{tang0}\ Royal Tang: the lawnmower}
+The tang is slow in rhythm ($\omega=3.9$\,rad/s, $0.62$\,Hz) and is the main grazer. Its rate $\gamma=0.95$ allows one bite every $0.84$\,s, about twice as often as the others, and its attraction to algae waves is the strongest ($2.15$). It takes little plankton ($a_s=0.66$). It is the best competitor for algae: it is the most abundant herbivore in the default tank ($4.3$ on average, against $3.0$ clownfish and $2.8$ tetras), and nearly excludes the other two when predators cannot hunt (Section~\ref{sec:ablation}).
+
+\subsection{\sprite[1.6cm]{barracuda0}\ Reef Barracuda: the predator}
+The barracuda has a slow, heavy pulse ($\omega=2.55$\,rad/s, $0.41$\,Hz) whose waves are the largest (radius 56\,px) and strongest ($A=1.45$). These waves are double-edged. They frighten: a herbivore that senses one within 44\,px stops feeding, speeds up its rhythm by a quarter and, within 28\,px, bolts. The barracuda itself is drawn to the waves of its prey (gain $2.65$, the largest in the preset), so it hunts by following their rhythm. It avoids its own kind, in space (28\,px) and in phase ($-1.5$). Living costs twice as much as for a herbivore. Its note is a low square wave sliding down.
+
+\subsection{\sprite[0.7cm]{jellyfish0}\ Jellyfish: the contrarians}
+Two jellyfish pulse at $2.15$ and $1.95$\,rad/s. They rise during part of the cycle, when $\sin\theta>0.25$, and sink during the rest, and drift with the current. Their waves couple to every fish with $K=-1.85$: they push phases away from their own, like the contrarians of \cite{hong2011}, and all fish avoid them in space. They listen to nobody and neither eat nor die.
+
+\subsection{\sprite[0.75cm]{crab}\ \sprite[0.6cm]{snail}\ Crabs and snails: the recyclers}
+Two crabs ($\approx6$\,px/s) and two snails ($\approx2.5$\,px/s) patrol the sand. They stir up settled nutrients, sending them back into the water, and turn a leftover food pellet into two nutrients. Each action clicks and emits a small wave, which is felt as a slight push but carries no phase coupling.
+
+\subsection{\sprite[0.8cm]{clam1}\ Clams: the listeners}
+Three clams open when a wave front passes and then close slowly. At most every $2.6$\,s, an opening emits an answering wave that attracts herbivore phases ($K=0.95$), and moves the background music to its next chord. Clams thus turn the activity of the tank into harmony.
+
+\subsection{\sprite[0.45cm]{plankton}\ Plankton: the bloom}
+Plankton appear near the surface at the rate \eqref{eq:plankton}, sink at $0.8$\,px/s to at most $y=36$, and sparkle when a wave crosses them. They have no phase of their own. They are a snack: one is worth $0.07a_s$, against at least $0.22$ for a bite of algae.
+
+\subsection{\sprite[0.28cm]{algae-emerald}\ Algae: the forest}
+Seven fronds in three colours, which differ in appearance only, supply nearly all the energy. They pulse too: the tip richest in energy emits a wave every $0.55$ to $2.3$\,s, faster in brighter light, which calls hungry herbivores. A dense frond also shelters prey by reducing the catch radius by up to $10\%$.
+
+\section{Analysis}
+\label{sec:analysis}
+
+\subsection{Phase locking of a pair}
+\label{sec:locking}
+
+Take two fish at a fixed distance $d<44$\,px, without waves. Their weight is $g=e^{-d/24}<1$, so the denominators in \eqref{eq:phase} equal 1. With $\Delta=\theta_i-\theta_j$, detuning $\delta=\Omega_i-\Omega_j$, $c=0.65\,\kappa$ and
+\begin{equation}
+S_{ij}=K_{s_is_j}+K_{s_js_i},
+\end{equation}
+subtracting the two equations gives Adler's equation
+\begin{equation}
+\dot\Delta=\delta-c\,g\,S_{ij}\sin\Delta .
+\label{eq:adler}
+\end{equation}
+Only the \emph{sum} of the two couplings decides whether the pair locks. It does if and only if $|\delta|\le c\,g\,|S_{ij}|$, that is within the distance
+\begin{equation}
+d^*=24\,\ln\frac{0.65\,\kappa\,|S_{ij}|}{|\delta|}\ \text{px}\qquad\text{(and at most 44\,px)}.
+\label{eq:dstar}
+\end{equation}
+The stable difference lies near $0$ if $S>0$ and near $\pi$ if $S<0$. Non-reciprocity shows in the common frequency of the locked pair,
+\begin{equation}
+\Omega_{ij}=\frac{K_{s_js_i}\,\Omega_i+K_{s_is_j}\,\Omega_j}{K_{s_is_j}+K_{s_js_i}},
+\end{equation}
+a weighted mean in which the fish that listens less imposes its tempo. If the couplings have opposite signs, one weight is negative and the common tempo lies outside the interval between the two natural ones.
+
+Table~\ref{tab:lock} evaluates \eqref{eq:dstar}. Fish of the same species lock within about 20\,px even with the largest possible difference in tempo. Between species, only clownfish and tang lock at a useful distance. A barracuda never locks to an isolated prey at any reachable coupling ($\kappa\le3$): the attraction of the hunter and the repulsion of the prey nearly cancel in $S$, and the detuning is large. The ``chase in phase'' suggested by \eqref{eq:K} is therefore a perpetual drift.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+Pair & $S$ & $|\delta|$ & $0.65\kappa|S|$ & $\kappa_c$ & $d^*$ (px)\\
+\midrule
+Clownfish--clownfish & $2.70$ & $1.06$ & $2.19$ & $0.60$ & $17.5$\\
+Tetra--tetra & $4.70$ & $1.39$ & $3.82$ & $0.46$ & $24.2$\\
+Tang--tang & $2.90$ & $0.94$ & $2.36$ & $0.50$ & $22.2$\\
+Barracuda--barracuda & $-3.00$ & $0.61$ & $2.44$ & $0.31$ & $33.2$ (antiphase)\\
+\midrule
+Clownfish--tetra & $1.75$ & $1.40$ & $1.42$ & $1.23$ & $0.4$\\
+Clownfish--tang & $1.35$ & $0.50$ & $1.10$ & $0.57$ & $18.9$\\
+Tetra--tang & $1.15$ & $1.90$ & $0.93$ & $2.54$ & never\\
+\midrule
+Clownfish--barracuda & $-0.55$ & $1.85$ & $0.45$ & $5.17$ & never\\
+Tetra--barracuda & $-0.75$ & $3.25$ & $0.61$ & $6.67$ & never\\
+Tang--barracuda & $-0.45$ & $1.35$ & $0.37$ & $4.62$ & never\\
+\bottomrule
+\end{tabular}
+\caption{Locking of isolated pairs at $\kappa=1.25$, $\tau=1$. Within a species, $|\delta|$ is the worst case $0.24\,\omega_s$; between species, $\xi=1$. $\kappa_c$ is the coupling below which the pair cannot lock at any distance.}
+\label{tab:lock}
+\end{table}
+
+\subsection{Why the pulse waves barely synchronise}
+\label{sec:resonance}
+
+A fish moving at radial velocity $v$ away from a source sees the ring pass at the relative speed $c-v$, and the local phase of the wave turns at the rate $\frac{2\pi}{\lambda}(c-v)$. For a clownfish at rest this is $25$\,rad/s, against $\omega=4.4$. The sine in \eqref{eq:phase} then changes sign several times while the ring passes and its effect averages out. Neglecting the fading of the wave and the small change of $\theta-\Omega t$, one passage shifts the phase by at most
+\begin{equation}
+|\Delta\theta|\approx\kappa KA\bar\alpha\,\frac{\sqrt{2\pi}\,b}{|c-v|}\exp\!\left[-\frac{b^2}{2}\Big(\frac{2\pi}{\lambda}-\frac{\Omega}{c-v}\Big)^2\right].
+\label{eq:kick}
+\end{equation}
+Since $b\ge0.75\lambda$, the exponent is large and negative unless the bracket is small. The torque acts only at the resonance
+\begin{equation}
+v^*=c-\frac{\Omega\lambda}{2\pi},
+\label{eq:vstar}
+\end{equation}
+where the fish surfs the wave at such a speed that crests pass it at its own rhythm. For the three herbivores, $v^*=29.7$, $36.6$ and $31.8$\,px/s: possible, since it is below their maximum speed, but well above cruising speed, and only for a fish heading straight away from the source.
+
+Figure~\ref{fig:kick} shows the shift obtained by integrating \eqref{eq:phase} through one full pulse, fading and cut-offs included. The peaks fall slightly below $v^*$, and the largest shift is ten times or more that of a resting fish. What remains at rest, about $0.03$\,rad, comes from the edges of the pulse, which \eqref{eq:kick} ignores. The prediction is that waves contribute little to synchrony in the tank. Section~\ref{sec:coupling} confirms it.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper,width=0.72\linewidth,height=5.6cm,xlabel={Radial speed away from the source $v$ (px/s)},ylabel={Largest $|\Delta\theta|$ (rad)},xmin=0,xmax=55,ymin=0,ymax=0.56,legend pos=north west,ytick={0,0.1,...,0.5}]
+\addplot[cC] table[x=v,y=clown]{data/kick.dat}; \addlegendentry{Clownfish}
+\addplot[cH] table[x=v,y=tetra]{data/kick.dat}; \addlegendentry{Neon Tetra}
+\addplot[cA] table[x=v,y=tang]{data/kick.dat}; \addlegendentry{Royal Tang}
+\draw[cC,dashed,thin] (axis cs:29.7,0)--(axis cs:29.7,0.52);
+\draw[cH,dashed,thin] (axis cs:36.6,0)--(axis cs:36.6,0.52);
+\draw[cA,dashed,thin] (axis cs:31.8,0)--(axis cs:31.8,0.52);
+\end{axis}
+\end{tikzpicture}
+\caption{Largest phase shift caused by one pulse from a fish of the same species, over all initial phases, for a fish starting 12\,px from the source. Dashed lines: resonant speeds $v^*$ of \eqref{eq:vstar}. Default preset, $\kappa=1.25$.}
+\label{fig:kick}
+\end{figure}
+
+\subsection{Algae: carrying capacity and critical light}
+
+Setting \eqref{eq:algae} to zero for a node, with the caustics at their mean, gives the frond size at which it no longer grows,
+\begin{equation}
+n^*(L)=30\left[1-\frac{0.049+0.0015\,\delta}{0.765\,L\,e^{-1.25z}}\right]\pos .
+\label{eq:nstar}
+\end{equation}
+For a root, near $y=120$, $n^*$ vanishes at the critical light $L_c=0.22$, and for the tip of a full-height frond at $L_c=0.23$. Below that, no frond can sustain itself. At the default light $n^*\approx20$, or $140$ nodes for the seven fronds. This is an upper estimate, since it ignores grazing; nutrients can push a little beyond it.
+
+\subsection{Predation is sigmoidal}
+\label{sec:type3}
+
+The focus \eqref{eq:focus} sets how prey survive when rare. A lone fish has $F(1)=0.2$: the barracuda must come within $2.1$\,px instead of $10.6$ and strikes from 9\,px instead of 45. At $k=2$, $F$ is one half, and at $k=4$ it is $0.8$. If a predator sweeps the water at speed $u$ and prey of one species have density $D$, then $k\approx\pi60^2D$, the encounter rate is about $2u\rho D$, and with a handling time $T_h=2.7$\,s the intake is roughly
+\begin{equation}
+f(D)\approx\frac{a(D)\,D}{1+a(D)\,T_h\,D},\qquad a(D)=2u\rho_0\,\frac{k(D)^2}{k(D)^2+h^2}.
+\label{eq:holling}
+\end{equation}
+For small $D$, $f\propto D^3$, and for large $D$ it saturates at one prey per $2.7$\,s. A response that is steeper than linear at low density gives rare prey a refuge and is a known stabilising ingredient, in contrast to the saturating type II response of the Rosenzweig--MacArthur model \cite{rosenzweig1963}. Equation \eqref{eq:holling} is a mean-field sketch; in the simulation a hunter only strikes when hungry and prey flee.
+
+\subsection{Energy budgets}
+
+At cruising speed, a clownfish spends $0.030$ per second and needs one bite of algae every 7\,s or so; its handling time allows one every $1.8$\,s. A newborn that finds nothing starves in about 15\,s. A cruising barracuda spends $0.060$ per second and gains $0.59$ from a prey of average energy $0.7$: it needs a kill every 10\,s. The first margin lets herbivores boom, the second makes predators collapse soon after their prey. Energy is not conserved at the kill, because the fixed part of the meal, $0.45$, can exceed what the prey held. This is a design choice that keeps so small a predator population viable.
+
+\section{Experiments}
+\label{sec:results}
+
+\subsection{Method}
+
+We ran the application's own simulation code outside the browser, with sound off and a seeded random generator. Unless stated otherwise, each condition has 20 runs (seeds 1001--1020) of 25 simulated minutes at $\Delta t=1/30$\,s, starting from 12 herbivores and 2 barracudas in random positions. Populations are sampled every second over the whole run, phases five times per second after the first minute. Values are means over runs $\pm$ standard deviation between runs. Differences are judged against the standard error, about $0.22$ times the standard deviation; we did not correct for multiple comparisons. A \emph{boom} is a rise of the herbivores from 5 or fewer to 10 or more. Ablations change one parameter or remove one term of the equations.
+
+\subsection{Population cycles}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper,name=a,width=\linewidth,height=4.4cm,xmin=0,xmax=900,ymin=0,ymax=33,ylabel={Fish},xticklabels={},legend style={at={(1,1.02)},anchor=south east,legend columns=2,/tikz/every even column/.append style={column sep=8pt}}]
+\addplot[cH] table[x=t,y=H]{data/series.dat}; \addlegendentry{Herbivores}
+\addplot[cP] table[x=t,y=P]{data/series.dat}; \addlegendentry{Barracudas}
+\end{axis}
+\begin{axis}[paper,name=b,at={(a.below south west)},anchor=north west,yshift=-2pt,width=\linewidth,height=3.6cm,xmin=0,xmax=900,ymin=0,ymax=170,ylabel={Algae nodes},xticklabels={}]
+\addplot[cA] table[x=t,y=A]{data/series.dat};
+\end{axis}
+\begin{axis}[paper,at={(b.below south west)},anchor=north west,yshift=-2pt,width=\linewidth,height=3.4cm,xmin=0,xmax=900,ymin=0,ymax=1.05,ylabel={$R$},xlabel={Time (s)}]
+\addplot[cInk,line width=0.6pt] table[x=t,y=R]{data/series.dat};
+\end{axis}
+\end{tikzpicture}
+\caption{First 15 minutes of the run with seed 1001 (default preset). Herbivore booms are followed by barracudas and by dips of the algae. The order parameter $R$ fluctuates strongly and tends to be high when few fish remain.}
+\label{fig:series}
+\end{figure}
+
+The tank does not settle (Figure~\ref{fig:series}). Within a run, 90\% of the time the herbivores lie between $2.9$ and $26.5$ (median $7.8$), barracudas between $0.5$ and $7$ (median $2$), algae between $47$ and $134$ nodes (median $102$) and plankton between $4$ and $18$ (median $10$). There are $14.0\pm0.9$ booms per run, one every $108$\,s.
+
+Barracudas follow herbivores with a lag of $28.2\pm1.7$\,s, where the correlation peaks at $0.79\pm0.05$ (Figure~\ref{fig:lag}). The ratio of lag to recurrence time is $0.26$, close to the quarter cycle of the Lotka--Volterra equations near their equilibrium \cite{lotka1920,volterra1926}. Algae are lowest some 20\,s after a herbivore peak (correlation $-0.68$). Unlike the Lotka--Volterra cycle, this one is noisy, irregular and bounded by hard caps, and with a handful of predators it is dominated by chance events. Finite populations are known to cycle for that reason alone \cite{mckane2005}, and we cannot say whether the deterministic skeleton of the model has a limit cycle.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper,width=0.62\linewidth,height=5cm,xmin=-60,xmax=60,ymin=-0.7,ymax=1,xlabel={Lag of barracudas behind herbivores (s)},ylabel={Correlation},xtick={-60,-30,0,30,60}]
+\addplot[draw=none,name path=u,forget plot] table[x=lag,y expr=\thisrow{pred}+\thisrow{predsd}]{data/lag.dat};
+\addplot[draw=none,name path=l,forget plot] table[x=lag,y expr=\thisrow{pred}-\thisrow{predsd}]{data/lag.dat};
+\addplot[cH!18] fill between[of=u and l];
+\addplot[cH] table[x=lag,y=pred]{data/lag.dat};
+\draw[cInk,dashed,thin] (axis cs:28,-0.7)--(axis cs:28,1);
+\end{axis}
+\end{tikzpicture}
+\caption{Correlation between herbivores at time $t$ and barracudas at time $t+\text{lag}$, mean over 20 runs; the band is one standard deviation. Dashed: 28\,s.}
+\label{fig:lag}
+\end{figure}
+
+\subsection{Coupling controls synchrony, not ecology}
+\label{sec:coupling}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper,name=l,width=0.54\linewidth,height=6cm,xmin=-0.08,xmax=3.1,ymin=-0.05,ymax=1.35,ytick={0,0.2,...,1},xlabel={Coupling $\kappa$},ylabel={Mean cosine $\Gamma$},legend style={at={(0.02,1)},anchor=north west,legend columns=2,/tikz/every even column/.append style={column sep=6pt}},title={Synchrony}]
+\addplot[cH,mark=*,mark size=1.6pt,error bars/.cd,y dir=both,y explicit] table[x=K,y=near,y error=nearsd]{data/coupling.dat}; \addlegendentry{same, near}
+\addplot[cA,mark=square*,mark size=1.6pt,error bars/.cd,y dir=both,y explicit] table[x=K,y=far,y error=farsd]{data/coupling.dat}; \addlegendentry{same, far}
+\addplot[cC,mark=triangle*,mark size=2pt,error bars/.cd,y dir=both,y explicit] table[x=K,y=cross,y error=crosssd]{data/coupling.dat}; \addlegendentry{other herb.}
+\addplot[cP,mark=diamond*,mark size=2pt,error bars/.cd,y dir=both,y explicit] table[x=K,y=pp,y error=ppsd]{data/coupling.dat}; \addlegendentry{pred.--prey}
+\end{axis}
+\begin{axis}[paper,at={(l.right of south east)},anchor=left of south west,xshift=8pt,width=0.46\linewidth,height=6cm,xmin=-0.08,xmax=3.1,ymin=0,ymax=14,xlabel={Coupling $\kappa$},ylabel={Mean number of fish},title={Populations}]
+\addplot[cH,mark=*,mark size=1.6pt,error bars/.cd,y dir=both,y explicit] table[x=K,y=H,y error=Hsd]{data/coupling.dat};
+\addplot[cP,mark=diamond*,mark size=2pt,error bars/.cd,y dir=both,y explicit] table[x=K,y=P,y error=Psd]{data/coupling.dat};
+\node[font=\footnotesize,anchor=south] at (axis cs:1.5,11.4) {Herbivores};
+\node[font=\footnotesize,anchor=south] at (axis cs:1.5,3.5) {Barracudas};
+\end{axis}
+\end{tikzpicture}
+\caption{Effect of the coupling slider. Left: mean cosine \eqref{eq:gamma} for pairs of herbivores of the same species closer than 44\,px (``near'') or farther, for near herbivores of different species, and for near predator--prey pairs. Right: mean populations. Error bars: one standard deviation between runs.}
+\label{fig:coupling}
+\end{figure}
+
+Figure~\ref{fig:coupling} (left) follows the predictions of Section~\ref{sec:locking}. Near fish of the same species go from $\Gamma=0.15$ without coupling to $0.72$ at $\kappa=0.5$ and $0.88$ at the default. The small value at $\kappa=0$ is probably kinship: a child starts $0.35$\,rad from its parent. Between herbivore species synchrony rises slowly, and predator--prey pairs stay below $0.1$ up to $\kappa=2$. Isolated predator--prey pairs should never lock below $\kappa=4.6$, and the coherence they gain ($0.18$ at $\kappa=3$) is indeed weak; the pair theory does not explain its sign, which may involve groups and the sensing of waves.
+
+The right panel shows the ecology. From $\kappa=0$ to $3$, mean herbivores stay between $9.5$ and $10.2$ and barracudas between $2.8$ and $3.1$, with $13.8$ to $14.6$ booms per run and no steady trend. The clearest ecological trace of the phases is in the causes of death. Removing the coupling terms from \eqref{eq:phase} lowers starvation from $3.2\pm0.8$ to $2.1\pm0.6$ herbivores per minute, and $\kappa=0$, which also removes alignment \eqref{eq:align}, lowers it to $0.7\pm0.2$ (Table~\ref{tab:ablation}). Moving together thus seems to have a cost, plausibly because a school shares the same few tips, but predation takes over and the totals hardly move.
+
+Which coupling matters? Without the neighbour term, $\Gamma$ falls to $0.10$, as if all coupling were off. Without the wave term, it does not fall at all; it rises a little, from $0.88$ to $0.92$. The pulse waves that dominate the screen therefore do not synchronise the fish, as Section~\ref{sec:resonance} predicts. They act as forces and alarms.
+
+\subsection{What each mechanism does}
+\label{sec:ablation}
+
+\begin{table}[t]
+\centering\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}l*{9}{r}@{}}
+\toprule
+ & Herbi- & Barra- & Algae & Booms & Barracuda & Tang & Eaten & Starved & $\Gamma$ same,\\
+Variant & vores & cudas & nodes & per run & absent \% & absent \% & per min & per min & near\\
+\midrule
+\rows{tables/ablation}
+\bottomrule
+\end{tabular}
+\caption{Ablations, presets and step sizes, each over 20 runs (10 for the step sizes) of 25 minutes. ``Starved'' counts herbivores. All rows below the presets are variants of \emph{Harmonic Lock}.}
+\label{tab:ablation}
+\end{table}
+
+Table~\ref{tab:ablation} compares the full model with variants.
+
+\emph{Predation keeps the grazers in check.} If barracudas cannot catch anything, algae fall to $15$ nodes and herbivores live at the edge of starvation. The tang takes the whole tank: clownfish and tetras are missing $92\%$ of the time. A predator that preserves diversity by holding back the best competitor is the classic result of Paine \cite{paine1966}.
+
+\emph{The school focus lets species coexist.} With $h=0$, a lone fish is as easy to catch as a school. Herbivores halve, disappear altogether $20\%$ of the time, and tangs are missing $91\%$ of the time. The rule \eqref{eq:focus} is the most important single ingredient of the balance.
+
+\emph{The frond limit} keeps algae away from the cap of 175 nodes, which they otherwise fill ($172\pm1$). Cycles continue, with fewer barracudas and longer absences.
+
+\emph{Plankton, shelter and jellyfish} matter little. Plankton are eaten ($36\pm4$ per minute) but bring little energy: without that food, algae are grazed slightly more ($91$ nodes instead of $98$) and fish numbers do not change. A $10\%$ shelter has no visible effect. Removing jellyfish raises herbivores by $0.6$ on average, about two standard errors. These species enrich the scene more than the dynamics.
+
+\emph{Numerics.} Results do not change visibly between 20 and 120 steps per second, so the balance does not depend on the step size.
+
+\subsection{Persistence depends on arrivals}
+
+When the hatching and arrivals of Section~\ref{sec:arrivals} are both switched off, barracudas die out in all 20 runs, after 40 to 173\,s (median 59\,s), and never return by construction. Herbivores survive them in 19 of the 20 runs. Without the school focus as well, barracudas are gone within 41\,s and herbivores within 28\,s in every run. With arrivals, barracudas are absent $5.5\pm1.6\%$ of the time, and herbivores $0.1\%$. The sustained cycles are thus a property of an \emph{open} tank. This is expected for so few animals: when a mean of three predators fluctuates widely, it soon hits zero. Reintroduction is the model's counterpart of the rescue effect \cite{brown1977}, and any claim that the tank ``balances itself'' must include it.
+
+\subsection{Light}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[paper,name=l,width=0.5\linewidth,height=5.6cm,xmin=0,xmax=104,ymin=0,ymax=185,xlabel={Light (\%)},ylabel={Algae nodes},legend pos=north west,title={Algae}]
+\addplot[cInk,dashed] table[x=L,y=Aroot]{data/light.dat}; \addlegendentry{ungrazed limit \eqref{eq:nstar}}
+\addplot[cA,mark=square*,mark size=1.6pt,error bars/.cd,y dir=both,y explicit] table[x=L,y=A,y error=Asd]{data/light.dat}; \addlegendentry{simulation}
+\end{axis}
+\begin{axis}[paper,at={(l.right of south east)},anchor=left of south west,xshift=8pt,width=0.5\linewidth,height=5.6cm,xmin=0,xmax=104,ymin=0,ymax=16,xlabel={Light (\%)},ylabel={Mean number of fish},title={Fish}]
+\addplot[cH,mark=*,mark size=1.6pt,error bars/.cd,y dir=both,y explicit] table[x=L,y=H,y error=Hsd]{data/light.dat};
+\addplot[cP,mark=diamond*,mark size=2pt,error bars/.cd,y dir=both,y explicit] table[x=L,y=P,y error=Psd]{data/light.dat};
+\node[font=\footnotesize,anchor=south east] at (axis cs:70,10.8) {Herbivores};
+\node[font=\footnotesize,anchor=north west] at (axis cs:70,2.6) {Barracudas};
+\end{axis}
+\end{tikzpicture}
+\caption{Effect of light. Left: algae, with the ungrazed limit of seven fronds. The simulated floor near 20 nodes is a rule: tips stop withering at 24. Right: fish.}
+\label{fig:light}
+\end{figure}
+
+Light sets the size of the food web from the bottom up (Figure~\ref{fig:light}). The simulated algae stay below the ungrazed limit \eqref{eq:nstar} wherever it is above the floor of the withering rule, and approach it in bright light, when enough predators hold the grazers back. The chain shortens step by step as light decreases. Barracudas are absent $13\%$ of the time at $L=0.5$, $60\%$ at $0.4$ and $96\%$ at $0.3$. Herbivores follow: absent $7\%$ of the time at $0.3$ and $67\%$ at $0.2$, just under the critical light $L_c=0.22$.
+
+\section{Sound}
+
+Each pulse can play a note, so the rhythm of the tank is heard directly: a synchronised school is a chord and a scattered one an arpeggio. Fish notes come from a pentatonic scale over three octaves. The horizontal position chooses the degree and the species the octave and waveform. At most eight notes sound together, with at least 32\,ms between two onsets. Under them, a pad of up to five voices follows the algae, whose biomass controls its loudness, brightness and number of voices, and clams move it through its chords. All mappings go from the ecosystem to the sound. We did not evaluate the music with listeners.
+
+\section{Discussion}
+
+\paragraph{Is it a swarmalator ecosystem?} The fish satisfy the definition: phases depend on positions through $g_{ij}$, and motion depends on phases through \eqref{eq:surf}, \eqref{eq:align} and the kicks. The experiments show, however, that the links are unequal. Ecology shapes the rhythm: births create coherent families, density sets how many neighbours can lock, and collapses leave small groups with a high $R$. In the other direction, synchrony changes how herbivores die but hardly how many live. For anyone who wants rhythm to matter ecologically, this points to concrete changes, for example a hunting success that depends on the phase of the school, or a wave whose wavelength brings $v^*$ of \eqref{eq:vstar} near cruising speed.
+
+\paragraph{What is different from existing models.} Compared with swarmalators, populations here are not fixed, so the number and the mix of oscillators change all the time. Compared with Wa-Tor or Wolf--Sheep, individuals have a rhythm, sense each other through finite-speed signals, and three prey species coexist thanks to predator switching. Compared with Particle Life, there is an energy budget and a reason to move. In exchange, \kr{} lacks the analytical tractability of the first, the simplicity of the second, the generality of the third, and the evolution of EcoSim or Avida.
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item Parameters are hand-tuned and many are tied to a $240\times135$ tank. We did not explore their joint sensitivity.
+\item The caps on fish, algae and plankton are hard. Herbivores do reach theirs at the top of large booms.
+\item Energy is not conserved, and part of the nutrients comes from outside.
+\item Populations are small, so results are statements about averages over runs. No run is typical in detail.
+\item Fish are updated in sequence, which may favour those early in the list.
+\item Fish pulses are withheld when 40 waves are already present, so in a crowd some pulses are silent. Other sources can exceed the nominal limit of 45; the largest number seen was 50.
+\item Heredity is limited to the tempo $\xi$. We did not test whether it is under selection.
+\end{itemize}
+
+\section{Conclusion}
+
+\kr{} combines a non-reciprocal Kuramoto model, burst swimming, travelling signals and a three-level food web in a tank small enough to watch. It sustains irregular predator--prey cycles with the expected quarter-cycle lag, provided that predators may come back from outside. Density-dependent, species-specific hunting is what lets its herbivores coexist. Its phases synchronise as pair theory predicts, by proximity and not by the visible waves, whose torque averages out except for fish that surf them. Making the ecology listen to the rhythm as closely as the rhythm listens to the ecology is the natural next step.
+
+\section*{Code and data availability}
+The source code (MIT licence), the measurement scripts, the data and the figure generators belong to the project at \url{https://github.com/Nauja/kurareef}, in \texttt{paper/}. The command \texttt{node paper/experiments/experiments.mjs} repeats all 611 runs, and \texttt{figures.mjs} and \texttt{tables.mjs} rebuild the pictures, plots and tables. The scripts bundle the application's own source, with switches for the ablations. All sprites in this paper were exported from the application.
+
+\section*{Use of AI tools}
+Parts of the software, the experiments and the text of this paper were produced with Claude Code (Anthropic). The author is responsible for the content.
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\appendix
+\section{Parameters}
+\label{app:params}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Herbivores & Barracuda\\
+\midrule
+Basal cost, kinetic cost (s$^{-1}$) & $0.028$, $0.012$ & $0.056$, $0.024$\\
+Satiety & $1.1$ & $0.9$\\
+Energy gain & $0.22+0.08e$ (algae), $0.07a_s$ (plankton) & $0.45+0.2E_{\text{prey}}$\\
+Rest after eating & $0.8/\gamma_s$ s & $2.7$ s\\
+Division energy, delay & $0.96$, $9$ s & $1.02$, $13$ s\\
+Energy of a new arrival & $0.68$ & $0.70$\\
+Condition for an arrival & fewer than 3 herbivores, $\ge28$ nodes & none left, $\ge8$ herbivores\\
+Pull towards food (px/s$^2$) & $\le32$, within 80 px & $165$, within $45F$ px\\
+Kick per cycle (px/s) & $18$ & $24$\\
+\midrule
+\multicolumn{3}{@{}l}{Algae: photosynthesis $0.9$, respiration $0.049+0.0015\delta$, frond limit $30$, branching at $1.05$ for $0.74$}\\
+\multicolumn{3}{@{}l}{Plankton: birth $2.4$, mortality $0.02$, sinking $0.8$ px/s, between 4 and 24}\\
+\multicolumn{3}{@{}l}{Pellet dropped by the user: $+0.38$ energy, attracts fish within 42 px}\\
+\bottomrule
+\end{tabular}
+\caption{Parameters common to all presets.}
+\label{tab:params}
+\end{table}
+
+\begin{table}[H]
+\centering\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}l r rrrr rrrr r rr@{}}
+\toprule
+ & & \multicolumn{4}{c}{$K$ with respect to} & \multicolumn{4}{c}{Pulse} & Grazing & \multicolumn{2}{c}{Speed}\\
+\cmidrule(lr){3-6}\cmidrule(lr){7-10}\cmidrule(l){12-13}
+Species & $\omega$ & clown. & tetra & tang & barr. & $r^{\max}$ & $c$ & $\lambda$ & $A$ & $\gamma$ & cruise & max\\
+\midrule
+\rows{tables/presets}
+\bottomrule
+\end{tabular}
+\caption{Species parameters of the three presets offered in the application. Angular frequencies in rad/s, lengths in px. The grazing rate is the effective one, after a lower bound of $0.45$.}
+\label{tab:presets}
+\end{table}
+
+\begin{table}[H]
+\centering\scriptsize
+\begin{tabular}{@{}l*{8}{r}@{}}
+\toprule
+Species & herbivore & barracuda & algae & pellet & jellyfish & clam & crab, snail & plankton$^\dagger$\\
+\midrule
+\rows{tables/surf}
+\bottomrule
+\end{tabular}
+\caption{Surf gains $G$ of \eqref{eq:surf}, by kind of source. $^\dagger$\,Plankton emit no waves; the value sets the appetite $a_s$.}
+\label{tab:surf}
+\end{table}
+
+\end{document}
